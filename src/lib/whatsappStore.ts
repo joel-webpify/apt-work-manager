@@ -57,6 +57,9 @@ export const saveConversations = (c: WaConversation[]) => store(K.conv, c);
 export function sendReply(convId: string, text: string) {
   saveConversations(getConversations().map((c) => c.id === convId ? { ...c, unread: 0, messages: [...c.messages, { id: `m-${Date.now()}`, dir: "out" as const, text, at: new Date().toISOString() }] } : c));
 }
+export const lastAt = (c: WaConversation) => c.messages.reduce((m, x) => (x.at > m ? x.at : m), "");
+export const conversationsForContact = (all: WaConversation[], contactId: string) =>
+  all.filter((c) => c.contactId === contactId).sort((a, b) => lastAt(b).localeCompare(lastAt(a)));
 export const markRead = (convId: string) => saveConversations(getConversations().map((c) => c.id === convId ? { ...c, unread: 0 } : c));
 export const getMessages = () => load<WaMessage[]>(K.m, []);
 export const logMessage = (m: Omit<WaMessage, "id" | "at">) => store(K.m, [{ ...m, id: `wam-${Date.now()}`, at: new Date().toISOString() }, ...getMessages()]);

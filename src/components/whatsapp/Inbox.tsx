@@ -10,7 +10,7 @@ const time = (iso: string) => new Date(iso).toLocaleString([], { weekday: "short
 
 export function Inbox() {
   const { conversations } = useWhatsApp();
-  const [active, setActive] = useState(conversations[0]?.id);
+  const [active, setActive] = useState(() => { const q = new URLSearchParams(window.location.search).get("conv"); return conversations.find((c) => c.id === q)?.id ?? conversations[0]?.id; });
   const [text, setText] = useState("");
   const conv = conversations.find((c) => c.id === active);
   const win = conv ? replyWindow(conv.messages) : { open: false };
