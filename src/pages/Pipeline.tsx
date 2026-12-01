@@ -186,6 +186,8 @@ export default function Pipeline() {
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOverStage, setDragOverStage] = useState<string | null>(null);
   const [view, setView] = useState<View>("board");
+  const [compact, setCompact] = useState(() => localStorage.getItem("pipeline-density") === "compact");
+  useEffect(() => { localStorage.setItem("pipeline-density", compact ? "compact" : "comfortable"); }, [compact]);
   const [newJobOpen, setNewJobOpen] = useState(false);
   const [manageFieldsOpen, setManageFieldsOpen] = useState(false);
   const [manageStagesOpen, setManageStagesOpen] = useState(false);
@@ -368,6 +370,7 @@ export default function Pipeline() {
             >
               <BarChart3 className="w-3.5 h-3.5" /> Analytics
             </Link>
+            {tab !== "all" && view === "board" && <DensityToggle compact={compact} onChange={setCompact} />}
             {tab !== "all" && <ViewToggle view={view} onChange={setView} />}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -459,7 +462,7 @@ export default function Pipeline() {
 
       {tab !== "all" && view === "board" && (
         <div className="flex-1 overflow-x-auto overflow-y-hidden">
-          <div className="flex gap-3 px-8 py-6 h-full min-w-max">
+          <div className={`flex h-full min-w-max ${compact ? "gap-2 px-6 py-4" : "gap-3 px-8 py-6"}`}>
             {stageNames.map((stage) => {
               const stageJobs = shownJobs.filter((j) => j.stage === stage);
               const total = stageJobs.reduce((s, j) => s + j.value, 0);
@@ -468,7 +471,7 @@ export default function Pipeline() {
               return (
                 <div
                   key={stage}
-                  className="w-[260px] shrink-0 flex flex-col"
+                  className={`${compact ? "w-[212px]" : "w-[260px]"} shrink-0 flex flex-col`}
                   onDragOver={(e) => handleDragOver(e, stage)}
                   onDragLeave={() => setDragOverStage((s) => (s === stage ? null : s))}
                   onDrop={(e) => handleDrop(e, stage)}
@@ -479,8 +482,19 @@ export default function Pipeline() {
                     <span className="text-xs text-muted-foreground">{stageJobs.length}</span>
                     <span className="ml-auto text-xs text-muted-foreground tabular-nums">£{total}</span>
                   </div>
-                  <div className={`flex-1 space-y-2 overflow-y-auto pb-4 rounded-lg transition-colors ${isOver ? "bg-surface-hover" : ""}`}>
-                    {stageJobs.map((job) => (
+                  <div className={`flex-1 ${compact ? "space-y-1.5" : "space-y-2"} overflow-y-auto pb-4 rounded-lg transition-colors ${isOver ? "bg-surface-hover" : ""}`}>
+                    {stageJobs.map((job) => compact ? (
+                      <CompactCard
+                        key={job.id}
+                        job={job}
+                        stageColor={stageColor}
+                        dragging={draggingId === job.id}
+                        justMoved={recentlyMoved.includes(job.id)}
+                        onSelect={() => setSelected(job)}
+                        onDragStart={(e) => handleDragStart(e, job.id)}
+                        onDragEnd={handleDragEnd}
+                      />
+                    ) : (
                       <BoardCard
                         key={job.id}
                         job={job}
@@ -1212,6 +1226,57 @@ function BoardCard({
       )}
     </div>
 
+  );
+}
+
+function DensityToggle({ compact, onChange }: { compact: boolean; onChange: (v: boolean) => void }) {
+  const b = (on: boolean) => `h-7 px-2.5 rounded-[5px] text-xs font-medium transition-colors ${on ? "bg-surface-hover text-foreground" : "text-muted-foreground hover:text-foreground"}`;
+  return (
+    <div className="inline-flex h-8 rounded-md border-hairline bg-background p-0.5">
+      <button onClick={() => onChange(false)} className={b(!compact)}>Comfortable</button>
+      <button onClick={() => onChange(true)} className={b(compact)}>Compact</button>
+    </div>
+  );
+}
+
+function shortMoney(v: number) {
+  return v >= 1000 ? `£${(v / 1000).toFixed(v >= 10000 ? 0 : 1).replace(/\.0$/, "")}k` : `£${v}`;
+}
+
+/** Dense ~70px card: who, what, where, how long, booked. Everything else lives in the drawer. */
+function CompactCard({ job, stageColor, dragging, justMoved, onSelect, onDragStart, onDragEnd }: {
+  job: Job; stageColor: string; dragging: boolean; justMoved?: boolean;
+  onSelect: () => void; onDragStart: (e: DragEvent<HTMLDivElement>) => void; onDragEnd: () => void;
+}) {
+  const booked = (job.assignments ?? []).length > 0;
+  const stuck = job.daysInStage >= stuckFor(job.stage);
+  const due = dueState(job);
+  const district = (job.postcode ?? "").trim().split(" ")[0].toUpperCase();
+  const first = (job.assignments ?? [])[0];
+  const emp = first ? employees.find((e) => e.id === first.employeeId) : undefined;
+  return (
+    <div
+      draggable
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
+      onClick={onSelect}
+      className={`relative overflow-hidden cursor-pointer bg-card border-hairline rounded-md pl-2.5 pr-2 py-1.5 hover:bg-surface-hover transition-colors ${dragging ? "opacity-40" : ""} ${justMoved ? "ring-1 ring-primary/40" : ""}`}
+    >
+      <div className="absolute left-0 top-0 bottom-0 w-0.5" style={{ backgroundColor: stageColor }} />
+      <div className="flex items-center gap-1.5">
+        {(due === "overdue" || stuck) && <span className="w-1.5 h-1.5 rounded-full shrink-0 bg-[hsl(var(--destructive))]" title={due === "overdue" ? "Next step overdue" : "Sitting too long"} />}
+        <span className="text-[13px] font-medium truncate">{job.customer}</span>
+        <span className="ml-auto text-xs tabular-nums font-medium shrink-0">{shortMoney(job.value)}</span>
+      </div>
+      <div className="text-[11px] text-muted-foreground truncate">{job.service}</div>
+      <div className="flex items-center gap-1.5 mt-1 text-[10px] text-muted-foreground tabular-nums">
+        {district && <span className="px-1 rounded bg-muted">{district}</span>}
+        <span className={stuck ? "text-[hsl(var(--destructive))] font-medium" : ""}>{job.daysInStage}d</span>
+        <span className="ml-auto inline-flex items-center gap-1 truncate">
+          {booked ? (<><CalendarDays className="w-3 h-3" />{emp ? emp.name.split(" ")[0] : "Booked"}</>) : "Not booked"}
+        </span>
+      </div>
+    </div>
   );
 }
 
